@@ -52,24 +52,6 @@ a directory on your `PATH`:
 ln -sfn ~/Applications/llama-cu.app/Contents/MacOS/llama-cu ~/.local/bin/llama-cu
 ```
 
-### Install from source
-
-```sh
-just install        # build and sign llama-cu.app, install it, link the command
-just install-skill  # link skills/llama-cu into ~/.agents/skills
-```
-
-`just install` builds `llama-cu.app`, copies it to `~/Applications`, and
-links `~/.cargo/bin/llama-cu` to the command inside it. `just install-skill`
-links the checkout instead of copying the skill, so edits to the skill show
-up right away.
-
-`just app` builds and signs `target/release/llama-cu.app` without installing
-it. It signs with `$LLAMA_CU_SIGN_IDENTITY`, else the first Developer ID
-Application identity in your keychain, else ad hoc. macOS keeps the
-permissions across rebuilds only while the signing identity stays the same,
-so an ad hoc build must be granted again after every rebuild.
-
 ## Usage
 
 ```sh
@@ -233,114 +215,6 @@ that large before the model sees them, which would break the match between
 what the model sees and the coordinates it sends. `llama-cu` captures those
 windows scaled down, scales the tree's frames the same way, and converts
 coordinates back to points. The tree header says when a window is scaled.
-
-## Architecture
-
-```
-src/
-  main.rs         CLI definition and output
-  commands.rs     command behavior shared by all platforms
-  session.rs      session state and element fingerprints
-  render.rs       text output
-  keys.rs         key combo parsing
-  text.rs         Markdown to HTML and HTML to text for paste
-  platform/
-    mod.rs        Platform trait
-    macos/        AX API, ScreenCaptureKit, CGEvent, NSPasteboard, and the
-                  hand-off to llama-cu.app
-scripts/
-  build-app.sh    build and sign llama-cu.app
-  notarize-app.sh notarize, staple, and zip llama-cu.app
-  update-homebrew-cask.sh
-                  point the Homebrew cask at a released zip
-assets/
-  AppIcon.png     app icon, 1024 pixels, in the macOS icon shape
-```
-
-`platform::Platform` is the boundary. A backend provides thin primitives:
-list apps, launch, list windows, activate, snapshot the tree, resolve a
-path, read or act on an element, capture a window, send input, and save,
-set, or restore the clipboard. Behavior such as app matching, window choice,
-element verification, the choice between press and pointer click, and paste
-sequencing lives in `commands.rs`, so each platform behaves the same.
-
-To add a platform, implement `Platform` in `platform/<os>/` and select it in
-`platform::current()`:
-
-- **Windows**: UI Automation through the `windows` crate (tree, patterns
-  for actions and values, TextPattern for selection), `SendInput`,
-  Windows.Graphics.Capture, and the Win32 clipboard.
-- **Linux**: AT-SPI2 over D-Bus (`atspi`/`zbus`) for the tree, actions,
-  values, and text selection. Input and capture depend on the display server:
-  XTest and XGetImage on X11, or the RemoteDesktop and ScreenCast portals on
-  Wayland.
-
-## Development
-
-```sh
-just check             # format check, clippy, tests
-just build             # release build
-just check-background  # live background-input check against a disposable app
-```
-
-Tests cover the platform-neutral logic and macOS key mapping. Accessibility,
-capture, and input need the permissions above, so test them by hand against
-a real app.
-
-`just check-background` needs Python 3, Xcode command-line tools, and the
-same Accessibility and Screen Recording permissions as `cargo run`. It
-builds a temporary AppKit app and exercises default background input while
-sampling the real pointer, foreground app, and clipboard change count.
-Keep the pointer still and avoid switching apps during this short check;
-human input also triggers
-its interference assertions. The check quits the fixture and removes its
-temporary app and session on exit.
-
-To check Chromium web content, supply a stock Electron runtime:
-
-```sh
-python3 scripts/check-background.py --electron /path/to/Electron.app
-```
-
-The check copies the runtime into a disposable app with a separate browser
-profile. It checks accessibility button actions, text values, screenshots,
-scrolling, and reports whether that Chromium version accepts background
-coordinate clicks and drags. It does not use an existing browser profile
-or an installed Electron application's data.
-
-## Releases
-
-The Release workflow builds `llama-cu.app` on a macOS runner, signs it with
-the Developer ID Application certificate, notarizes it, and uploads the
-zip. It runs for pull requests that change packaging, for manual runs, and
-for version tags. A tag also publishes a GitHub release and updates the
-`llama-cu` cask in `rselbach/homebrew-tap` to the new version and checksum.
-
-To release, set `version` in `Cargo.toml`, merge it, then push a matching
-tag:
-
-```sh
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-The workflow uses these repository secrets:
-
-| Secret | Contents |
-| --- | --- |
-| `MACOS_CERTIFICATE_P12_BASE64` | Developer ID Application certificate and key, as base64 `.p12` |
-| `MACOS_CERTIFICATE_PASSWORD` | Password of the `.p12` |
-| `APPLE_SIGNING_IDENTITY` | Full identity name, such as `Developer ID Application: Name (TEAMID)` |
-| `APPLE_ID` | Apple Account that submits for notarization |
-| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password of that account |
-| `APPLE_TEAM_ID` | Team ID of the certificate |
-| `TAP_GITHUB_TOKEN` | GitHub token that can push to `rselbach/homebrew-tap` |
-
-To notarize locally, set `APPLE_ID`, `APPLE_TEAM_ID`, and
-`APPLE_APP_SPECIFIC_PASSWORD`, then run `just notarize`. It builds and signs
-the app, refuses an app that another team signed, waits for Apple, staples
-the ticket, checks it with Gatekeeper, and writes
-`target/release/llama-cu-<version>-macos-<arch>.zip`.
 
 ## Known limitations
 
