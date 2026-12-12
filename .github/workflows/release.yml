@@ -30,6 +30,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository
+    environment: release
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -95,6 +96,7 @@ jobs:
     name: Publish the release
     if: github.ref_type == 'tag'
     needs: app
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
